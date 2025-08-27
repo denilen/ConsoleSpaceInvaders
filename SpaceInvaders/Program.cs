@@ -1,3 +1,5 @@
+using SpaceInvaders.Models;
+
 namespace SpaceInvaders;
 
 public static class Program
@@ -11,18 +13,32 @@ public static class Program
             Console.CursorVisible = false;
 
             // Game state
-            var playerX = 30;
+            var playerX = 25;
+            var playerY = 16; // Player Y position (slightly lower than before)
             var score = 0;
             var bullets = new List<(int x, int y)>();
             var aliens = new List<(int x, int y, bool alive)>();
             var alienDirection = 1; // 1 for right, -1 for left
-            var alienSpeed = 20;    // Lower is faster
+            var alienSpeed = 50;    // Lower is faster
             var alienMoveCounter = 0;
 
-            // Initialize aliens (3 rows of 10 aliens)
-            for (var row = 0; row < 3; row++)
-            for (var col = 0; col < 10; col++)
-                aliens.Add((col * 5 + 5, row * 2 + 2, true));
+            // Set console encoding for special characters
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+
+            // Initialize aliens (4 rows of 8 aliens, centered at the top)
+            const int AlienCols = 8;
+            const int AlienRows = 4;
+            const int AlienWidth = 2; // Width of each alien in characters
+            const int SpacingX = 4;   // Horizontal spacing between aliens
+
+            // Calculate total width of alien formation
+            int totalWidth = (AlienCols * (AlienWidth + SpacingX)) - SpacingX;
+            // Calculate starting x position to center the formation
+            int startX = (60 - totalWidth) / 2;
+
+            for (var row = 0; row < AlienRows; row++)
+            for (var col = 0; col < AlienCols; col++)
+                aliens.Add((startX + col * (AlienWidth + SpacingX), row * 2, true));
 
             Console.Clear();
 
@@ -34,10 +50,10 @@ public static class Program
                 {
                     var key = Console.ReadKey(true).Key;
 
-                    if (key == ConsoleKey.LeftArrow && playerX > 1)
-                        playerX--;
-                    else if (key == ConsoleKey.RightArrow && playerX < 58)
-                        playerX++;
+                    if (key == ConsoleKey.LeftArrow && playerX > 2)
+                        playerX -= 2;                                      // Move by 2 to keep alignment
+                    else if (key == ConsoleKey.RightArrow && playerX < 56) // 60 - 4 (2 for sprite width + 2 for border)
+                        playerX += 2;                                      // Move by 2 to keep alignment
                     else if (key == ConsoleKey.Spacebar)
                         bullets.Add((playerX, 16)); // Add bullet above player
                     else if (key == ConsoleKey.Escape)
@@ -49,14 +65,14 @@ public static class Program
 
                 alienMoveCounter++;
 
-                // Check if any alien hits the side
+                // Check if any alien hits the side (accounting for 2x2 sprite width)
                 var hitSide = false;
 
                 foreach (var alien in aliens)
-                    if (alien.alive && (alien.x <= 1 || alien.x >= 57))
+                    if (alien.alive && (alien.x <= 1 || alien.x >= 56)) // 60 - 4 (2 for sprite width + 2 for border)
                     {
                         hitSide = true;
-
+                     
                         break;
                     }
 
@@ -95,22 +111,28 @@ public static class Program
                     if (bullets[i].y < 0)
                     {
                         bullets.RemoveAt(i);
+                     
                         continue;
                     }
 
-                    // Check collision with aliens
+                    // Check collision with aliens (bullet is now 1x1 character)
                     var hit = false;
-
+                    
                     for (var a = 0; a < aliens.Count; a++)
                     {
                         var alien = aliens[a];
+                        
+                        if (!alien.alive) 
+                            continue;
 
-                        if (alien.alive && alien.x == bullet.x && alien.y == bullet.y)
+                        // Check if bullet (1x1) collides with alien (2x2)
+                        if (bullet.x >= alien.x && bullet.x < alien.x + 2 &&
+                            bullet.y >= alien.y && bullet.y < alien.y + 2)
                         {
                             aliens[a] = (alien.x, alien.y, false);
                             score += 10;
                             hit = true;
-
+                       
                             break;
                         }
                     }
@@ -119,52 +141,49 @@ public static class Program
                         bullets.RemoveAt(i);
                 }
 
-                // Draw game
+                // Clear screen and draw border
                 Console.Clear();
-
-                // Draw top border
-                Console.WriteLine(new string('=', 60));
+                Console.WriteLine(new string('═', 60));
 
                 // Draw game area
+                var buffer = new char[60][];
+                
                 for (var y = 0; y < 18; y++)
                 {
-                    Console.Write("|");
+                    buffer[y] = new string(' ', 60).ToCharArray();
+                    buffer[y][0] = '║';
+                    buffer[y][59] = '║';
+                }
 
-                    for (var x = 0; x < 58; x++)
-                    {
-                        var isBullet = false;
-                        var isAlien = false;
+                // Draw player
+                DrawSprite(buffer, Sprites.Player, playerX, playerY);
 
-                        // Check for bullet
-                        foreach (var bullet in bullets)
-                            if (bullet.x == x && bullet.y == y)
+                // Draw bullets
+                foreach (var bullet in bullets) 
+                    DrawSprite(buffer, Sprites.Bullet, bullet.x, bullet.y);
+
+                // Draw aliens
+                foreach (var alien in aliens.Where(a => a.alive)) 
+                    DrawSprite(buffer, Sprites.Alien, alien.x, alien.y);
+
+                // Render the buffer
+                for (var y = 0; y < 18; y++) 
+                    Console.WriteLine(new string(buffer[y]));
+
+                // Helper method to draw sprites into the buffer
+                static void DrawSprite(char[][] buffer, Sprite sprite, int x, int y)
+                {
+                    if (y < 0 || y + sprite.Height > 18) return;
+
+                    for (var dy = 0; dy < sprite.Height; dy++)
+                        if (y + dy >= 0 && y + dy < 18)
+                            for (var dx = 0; dx < sprite.Lines[dy].Length; dx++)
                             {
-                                isBullet = true;
-
-                                break;
+                                int px = x + dx + 1; // +1 to account for border
+                                
+                                if (px > 0 && px < 59 && sprite.Lines[dy][dx] != ' ') 
+                                    buffer[y + dy][px] = sprite.Lines[dy][dx];
                             }
-
-                        // Check for alien
-                        foreach (var alien in aliens)
-                            if (alien.alive && alien.x == x && alien.y == y)
-                            {
-                                isAlien = true;
-
-                                break;
-                            }
-
-                        // Draw appropriate character
-                        if (x == playerX && y == 17)
-                            Console.Write("^"); // Player ship
-                        else if (isBullet)
-                            Console.Write("*"); // Bullet
-                        else if (isAlien)
-                            Console.Write("A"); // Alien
-                        else
-                            Console.Write(" "); // Empty space
-                    }
-
-                    Console.WriteLine("|");
                 }
 
                 // Draw bottom border and score
